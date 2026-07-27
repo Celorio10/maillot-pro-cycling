@@ -7,6 +7,7 @@ type Race = { name: string; type: string; level: string; terrain: string; days: 
 type Rider = { name: string; team: string; score: number; role: string };
 type User = { email: string; displayName: string };
 type SaveSummary = { id: string; riderName: string; season: number; week: number; uciPoints: number; gameState: Game; updatedAt: string };
+type Feedback = { kind: "success"|"warning"|"danger"; kicker: string; title: string; summary: string; changes: string[]; detail?: string };
 type Game = {
   name: string; age: number; country: string; specialty: Specialty; team: string;
   season: number; week: number; energy: number; form: number; morale: number; health: number;
@@ -101,6 +102,9 @@ export default function CareerApp({initialUser}:{initialUser:User|null}) {
   const [screen,setScreen] = useState("inicio");
   const [tab,setTab] = useState("centro");
   const [message,setMessage] = useState("");
+  const [messageKind,setMessageKind] = useState<"success"|"warning"|"info">("info");
+  const [feedback,setFeedback] = useState<Feedback|null>(null);
+  const [activeAction,setActiveAction] = useState("");
   const [teamFilter,setTeamFilter] = useState("Todos");
   const [showHelp,setShowHelp] = useState(false);
   const firstLoad = useRef(true);
@@ -151,33 +155,45 @@ export default function CareerApp({initialUser}:{initialUser:User|null}) {
     if(tab!=="ranking")return;
     fetch("/api/leaderboard").then(r=>r.json()).then(d=>setCommunity(d.leaderboard||[])).catch(()=>setCommunity([]));
   },[tab]);
+  useEffect(()=>{
+    if(!message)return;
+    const timer=setTimeout(()=>setMessage(""),7000);
+    return()=>clearTimeout(timer);
+  },[message]);
+  const pulse=(action:string)=>{setActiveAction(action);setTimeout(()=>setActiveAction(""),650)};
+  const flash=(text:string,kind:"success"|"warning"|"info"="info")=>{setMessageKind(kind);setMessage(text)};
   const currentRace = calendar[Math.min(game?.week ?? 0,calendar.length-1)];
   const overall = game ? Math.round(Object.values(game.stats).reduce((a,b)=>a+b,0)/6) : 0;
   const objective = game?.team.includes("UAE") || game?.team.includes("Visma") ? "Top 10 o ayudar al líder" : "Entrar en el top 25 / buscar fuga";
   const filteredTeams = teams.filter(t=>teamFilter==="Todos" || t.tier===teamFilter);
 
   const createCareer=()=>{
-    if(!draft.name.trim()) return setMessage("Escribe el nombre de tu ciclista.");
+    if(!draft.name.trim()) return flash("Falta el nombre del ciclista. Completa ese campo para firmar.","warning");
     if(!initialUser) { window.location.href="/signin-with-chatgpt?return_to=%2F"; return; }
     setSaveId(null);
     setGame({...draft,stats:{...baseStats[draft.specialty]},team:draft.team});
-    setScreen("juego"); setMessage("Tu agente ha enviado el contrato. Bienvenido al pelotón profesional.");
+    setScreen("juego"); flash("Contrato firmado y partida creada. El progreso se guardará automáticamente.","success");
+    setFeedback({kind:"success",kicker:"CONTRATO PROFESIONAL",title:`Bienvenido, ${draft.name}`,summary:`${draft.team} te incorpora como ${draft.specialty.toLowerCase()}. Tu carrera comienza ahora.`,changes:["Partida creada","Contrato hasta 2027","Primer objetivo desbloqueado"],detail:"Empieza entrenando o disputa tu primera carrera desde el Centro de carrera."});
   };
   const train=(kind:string)=>{
-    if(!game || game.energy<12 || game.injury) return setMessage(game?.injury ? "Estás lesionado: recuperación y fisioterapia primero." : "No queda energía para otra carga.");
+    pulse(`train-${kind}`);
+    if(!game || game.energy<12 || game.injury) return flash(game?.injury ? "Entrenamiento bloqueado: estás lesionado. Usa recuperación y fisioterapia." : "Entrenamiento bloqueado: necesitas recuperar energía.","warning");
     const map:Record<string,string[]>={Montaña:["MON","RES"],Sprint:["SPR","LLA"],Crono:["CRONO","LLA"],Técnica:["TEC","SPR"],Fondo:["RES","MON"]};
     const next={...game,energy:game.energy-14,form:Math.min(100,game.form+4),xp:game.xp+18,stats:{...game.stats}};
     map[kind].forEach(k=>next.stats[k]=Math.min(99,next.stats[k]+1));
     if(next.xp>=100){next.xp-=100;next.level++;next.morale=Math.min(100,next.morale+8)}
-    setGame(next); setMessage(`${kind}: sesión completada. +4 forma, +18 XP y mejora específica.`);
+    setGame(next); flash(`Sesión de ${kind} completada · Forma +4 · Energía −14 · Experiencia +18 XP`,"success");
   };
   const recover=()=>{
     if(!game) return;
+    pulse("recover");
+    const beforeEnergy=game.energy; const beforeHealth=game.health;
     setGame({...game,energy:Math.min(100,game.energy+28),health:Math.min(100,game.health+12),form:Math.max(45,game.form-2),injury:game.health+12>=85?"":game.injury});
-    setMessage("Día de recuperación: sueño, masaje, nutrición y descarga.");
+    flash(`Recuperación completada · Energía +${Math.min(100,beforeEnergy+28)-beforeEnergy} · Salud +${Math.min(100,beforeHealth+12)-beforeHealth} · Forma −2`,"success");
   };
   const race=(strategy:string)=>{
     if(!game) return;
+    pulse(`race-${strategy}`);
     const r=currentRace;
     const stageNumber=game.activeTour?.stage??1;
     const terrains=r.days===1?[r.terrain]:Array.from({length:r.days},(_,i)=>i===r.days-2?"Contrarreloj":i%5===3?"Alta montaña":i%4===2?"Media montaña":i%3===1?"Sprint":"Llano");
@@ -207,17 +223,27 @@ export default function CareerApp({initialUser}:{initialUser:User|null}) {
     if(place===1&&!next.achievements.includes("Primera victoria"))next.achievements.push("Primera victoria");
     if(finalStage&&gc<=10&&!next.achievements.includes("Top 10 en vuelta"))next.achievements.push("Top 10 en vuelta");
     if(next.week>=calendar.length){next.season++;next.week=0;next.age++;next.contract=Math.max(next.contract,next.season+1);next.energy=92;next.form=58;next.morale=Math.min(100,next.morale+10)}
-    setGame(next); setMessage(`${resultLabel}: ${place}.º${isTour?` · General ${gc}.º`:""} · +${eventPoints} puntos UCI. ${note}.`);
+    setGame(next); flash(`${resultLabel} completada: ${place}.º${isTour?` · General ${gc}.º`:""} · +${eventPoints} UCI`,"success");
+    setFeedback({
+      kind:injured?"danger":place<=10?"success":"warning",
+      kicker:injured?"PARTE MÉDICO":isTour&&!finalStage?`ETAPA ${stageNumber} COMPLETADA`:"RESULTADO OFICIAL",
+      title:`${place}.º en ${resultLabel}`,
+      summary:injured?"Una caída ha condicionado la jornada. El equipo médico recomienda detener la carga.":place===1?"¡Victoria! Has levantado los brazos y tu reputación se dispara.":place<=10?"Gran actuación: cumples el objetivo y ganas peso dentro del equipo.":note,
+      changes:[`+${eventPoints} puntos UCI`,`Energía −${fatigue}`,isTour?`General: ${gc}.º`:`Confianza: ${next.teamTrust}%`,place===1?"Victoria añadida al palmarés":strategy==="Trabajo de equipo"?"El director valora tu trabajo":"Experiencia acumulada"],
+      detail:isTour&&!finalStage?`La vuelta continúa. Próxima salida: etapa ${stageNumber+1} de ${r.days}.`:`Resultado archivado en tu palmarés. ${note}.`
+    });
   };
   const sign=(name:string)=>{
     if(!game) return; const t=teams.find(x=>x.name===name)!;
+    pulse(`sign-${name}`);
     const need=t.tier==="WorldTour"?78:68;
-    if(overall<need || game.uci<(t.tier==="WorldTour"?250:80)) return setMessage(`${name} te sigue, pero pide ${need} de media y más puntos UCI.`);
+    if(overall<need || game.uci<(t.tier==="WorldTour"?250:80)) return flash(`Negociación rechazada por ${name}: necesitas media ${need} y ${t.tier==="WorldTour"?250:80} puntos UCI.`,"warning");
     setGame({...game,team:name,salary:Math.round((t.rating*game.value+70)*1000),contract:game.season+2,morale:Math.min(100,game.morale+12)});
-    setMessage(`Firmado con ${name} hasta ${game.season+2}. Tu rol se negociará carrera a carrera.`);
+    flash(`Contrato firmado con ${name} hasta ${game.season+2}.`,"success");
+    setFeedback({kind:"success",kicker:"MERCADO DE FICHAJES",title:`Nuevo equipo: ${name}`,summary:"Tu agente ha cerrado el acuerdo. El cambio de maillot es oficial.",changes:[`Contrato hasta ${game.season+2}`,`Moral +12`,`Salario: €${Math.round((t.rating*game.value+70)*1000).toLocaleString("es-ES")}`],detail:"Tu rol se negociará carrera a carrera según forma, reputación y confianza."});
   };
   const reset=()=>{setGame(null);setSaveId(null);setScreen("inicio");setMessage("");};
-  const loadSave=(save:SaveSummary)=>{setGame(save.gameState);setSaveId(save.id);setScreen("juego");setMessage("Partida cargada desde tu cuenta.");};
+  const loadSave=(save:SaveSummary)=>{pulse(`load-${save.id}`);setGame(save.gameState);setSaveId(save.id);setScreen("juego");flash(`Partida de ${save.riderName} cargada · Temporada ${save.season} · ${save.uciPoints} UCI`,"success");};
   const deleteSave=async(id:string)=>{
     if(!initialUser)return;
     if(!window.confirm("¿Eliminar esta partida definitivamente?"))return;
@@ -233,7 +259,7 @@ export default function CareerApp({initialUser}:{initialUser:User|null}) {
         <div className="facts"><span><b>28</b> equipos</span><span><b>13</b> grandes citas</span><span><b>∞</b> carreras posibles</span></div>
       </div>
       <div className="setupCard">
-        {initialUser&&saves.length>0&&<div className="savePicker"><div className="step"><span>↻</span><div><b>TUS PARTIDAS</b><small>Guardadas en la nube</small></div></div>{saves.slice(0,3).map(s=><article key={s.id}><button onClick={()=>loadSave(s)}><b>{s.riderName}</b><small>{s.season} · {s.uciPoints} UCI</small></button><button aria-label={`Eliminar partida de ${s.riderName}`} onClick={()=>deleteSave(s.id)}>×</button></article>)}<p>NUEVA CARRERA</p></div>}
+        {initialUser&&saves.length>0&&<div className="savePicker"><div className="step"><span>↻</span><div><b>TUS PARTIDAS</b><small>Guardadas en la nube</small></div></div>{saves.slice(0,3).map(s=><article key={s.id}><button className={activeAction===`load-${s.id}`?"doing":""} onClick={()=>loadSave(s)}><b>{activeAction===`load-${s.id}`?"CARGANDO…":s.riderName}</b><small>{s.season} · {s.uciPoints} UCI</small></button><button aria-label={`Eliminar partida de ${s.riderName}`} onClick={()=>deleteSave(s.id)}>×</button></article>)}<p>NUEVA CARRERA</p></div>}
         <div className="step"><span>01</span><div><b>IDENTIDAD</b><small>Tu historia empieza aquí</small></div></div>
         <label>Nombre del ciclista<input value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})} placeholder="Ej. Carlos García"/></label>
         <div className="two"><label>Nacionalidad<select value={draft.country} onChange={e=>setDraft({...draft,country:e.target.value})}><option>España</option><option>Colombia</option><option>Argentina</option><option>México</option><option>Chile</option><option>Francia</option><option>Italia</option><option>Bélgica</option></select></label><label>Edad<select value={draft.age} onChange={e=>setDraft({...draft,age:+e.target.value})}>{[18,19,20,21,22,23].map(x=><option key={x}>{x}</option>)}</select></label></div>
@@ -260,29 +286,30 @@ export default function CareerApp({initialUser}:{initialUser:User|null}) {
     </aside>
     <div className="workspace">
       <header><div><small>{game.season} · SEMANA {game.week+1}</small><h2>{tab==="centro"?"CENTRO DE CARRERA":tab.toUpperCase()}</h2></div><div className="topStats"><span><i className="dot green"/>Forma <b>{game.form}</b></span><span><i className="dot amber"/>Energía <b>{game.energy}</b></span><span><i className="dot red"/>Salud <b>{game.health}%</b></span><button onClick={()=>setShowHelp(true)}>?</button></div></header>
-      {message&&<div className="toast"><span>RADIO</span>{message}<button onClick={()=>setMessage("")}>×</button></div>}
+      {message&&<div className={`toast ${messageKind}`} role="status" aria-live="polite"><i>{messageKind==="success"?"✓":messageKind==="warning"?"!":"i"}</i><div><span>{messageKind==="success"?"ACCIÓN COMPLETADA":messageKind==="warning"?"ATENCIÓN":"RADIO DEL EQUIPO"}</span><b>{message}</b></div><em></em><button aria-label="Cerrar notificación" onClick={()=>setMessage("")}>×</button></div>}
 
       {tab==="centro"&&<div className="dashboard">
         <section className="raceHero"><div className="raceTop"><span>{game.activeTour?`ETAPA ${game.activeTour.stage} / ${currentRace.days}`:"PRÓXIMO OBJETIVO"}</span><small>{currentRace.type} · {currentRace.level}</small></div><div className="raceName"><div className="raceBadge">{currentRace.name.slice(0,2).toUpperCase()}</div><div><p>{game.activeTour?`General ${game.activeTour.gc}.º · ${game.activeTour.points} pts regularidad`:currentRace.terrain} · {currentRace.days} {currentRace.days===1?"día":"días"}</p><h1>{currentRace.name}</h1><small>Objetivo del director: {objective}</small></div><div className="countdown"><b>{game.activeTour?game.activeTour.stage:Math.max(1,Math.round(game.energy/14))}</b><span>{game.activeTour?"ETAPA":"DÍAS"}<br/>{game.activeTour?"EN CURSO":"PARA SALIR"}</span></div></div>
-          <div className="raceActions"><button onClick={()=>race("Trabajo de equipo")}><span>♟</span><b>TRABAJAR</b><small>Seguro · gana confianza</small></button><button onClick={()=>race("A rueda")}><span>◎</span><b>IR A RUEDA</b><small>Equilibrado · protege energía</small></button><button className="attack" onClick={()=>race("Ataque")}><span>⚡</span><b>ATACAR</b><small>Riesgo alto · gloria máxima</small></button></div>
+          <div className="raceActions"><button className={activeAction==="race-Trabajo de equipo"?"doing":""} onClick={()=>race("Trabajo de equipo")}><span>♟</span><b>{activeAction==="race-Trabajo de equipo"?"SIMULANDO…":"TRABAJAR"}</b><small>Seguro · gana confianza</small></button><button className={activeAction==="race-A rueda"?"doing":""} onClick={()=>race("A rueda")}><span>◎</span><b>{activeAction==="race-A rueda"?"SIMULANDO…":"IR A RUEDA"}</b><small>Equilibrado · protege energía</small></button><button className={`attack ${activeAction==="race-Ataque"?"doing":""}`} onClick={()=>race("Ataque")}><span>⚡</span><b>{activeAction==="race-Ataque"?"SIMULANDO…":"ATACAR"}</b><small>Riesgo alto · gloria máxima</small></button></div>
         </section>
         <section className="metrics"><article><div><small>RANKING UCI</small><b>#{game.uci?Math.max(1,1840-Math.round(game.uci*1.8)):"—"}</b><span>{game.uci} pts</span></div><MiniIcon>↗</MiniIcon></article><article><div><small>VALOR DE MERCADO</small><b>€{game.value.toFixed(2)}M</b><span>Contrato hasta {game.contract}</span></div><MiniIcon>€</MiniIcon></article><article><div><small>CONFIANZA EQUIPO</small><b>{game.teamTrust??45}%</b><span>Reputación {game.reputation??12}</span></div><MiniIcon>✦</MiniIcon></article><article><div><small>FANTASY INDEX</small><b>{game.fantasy}</b><span>{game.raceDays??game.results.length} días de carrera</span></div><MiniIcon>F</MiniIcon></article></section>
         <div className="columns"><section className="panel"><div className="panelHead"><h3>ESTADO DEL CORREDOR</h3><button onClick={()=>setTab("entreno")}>GESTIONAR →</button></div><div className="body"><Meter label="Forma competitiva" value={game.form}/><Meter label="Energía disponible" value={game.energy} color="amber"/><Meter label="Moral" value={game.morale} color="blue"/><Meter label="Salud" value={game.health} color="red"/>{game.injury&&<p className="injury">✚ {game.injury}</p>}</div></section>
           <section className="panel"><div className="panelHead"><h3>ÚLTIMOS RESULTADOS</h3><button onClick={()=>setTab("palmares")}>VER TODO →</button></div><div className="results">{game.results.length?game.results.slice(0,4).map(r=><div key={r.race}><span className={r.place<=10?"good":""}>{r.place}.º</span><div><b>{r.race}</b><small>{r.note}</small></div><strong>+{r.points}</strong></div>):<div className="empty">Aún no has tomado la salida.<small>Tu dorsal espera su primera historia.</small></div>}</div></section></div>
       </div>}
 
-      {tab==="entreno"&&<section className="contentPage"><div className="pageTitle"><div><p className="eyebrow">PLANIFICACIÓN SEMANAL</p><h1>CONSTRUYE TU MOTOR</h1></div><button className="recovery" onClick={recover}>☾ DÍA DE RECUPERACIÓN</button></div><div className="trainingGrid">{["Montaña","Sprint","Crono","Técnica","Fondo"].map((x,i)=><button key={x} onClick={()=>train(x)}><span>{["⛰","⚡","◴","◇","∞"][i]}</span><b>{x}</b><small>-14 energía · +4 forma</small><i>MEJORAR →</i></button>)}</div><div className="statsPanel"><h3>ATRIBUTOS DEL CORREDOR</h3><div>{Object.entries(game.stats).map(([k,v])=><Meter key={k} label={k} value={v}/>)}</div><p>Media actual <b>{overall}</b> · Especialidad <b>{game.specialty}</b></p></div></section>}
+      {tab==="entreno"&&<section className="contentPage"><div className="pageTitle"><div><p className="eyebrow">PLANIFICACIÓN SEMANAL</p><h1>CONSTRUYE TU MOTOR</h1></div><button className={`recovery ${activeAction==="recover"?"doing":""}`} onClick={recover}>{activeAction==="recover"?"✓ RECUPERANDO…":"☾ DÍA DE RECUPERACIÓN"}</button></div><div className="trainingGrid">{["Montaña","Sprint","Crono","Técnica","Fondo"].map((x,i)=><button className={activeAction===`train-${x}`?"doing":""} key={x} onClick={()=>train(x)}><span>{activeAction===`train-${x}`?"✓":["⛰","⚡","◴","◇","∞"][i]}</span><b>{activeAction===`train-${x}`?"COMPLETADO":x}</b><small>-14 energía · +4 forma</small><i>{activeAction===`train-${x}`?"CAMBIOS APLICADOS":"MEJORAR →"}</i></button>)}</div><div className="statsPanel"><h3>ATRIBUTOS DEL CORREDOR</h3><div>{Object.entries(game.stats).map(([k,v])=><Meter key={k} label={k} value={v}/>)}</div><p>Media actual <b>{overall}</b> · Especialidad <b>{game.specialty}</b></p></div></section>}
 
       {tab==="calendario"&&<section className="contentPage"><div className="pageTitle"><div><p className="eyebrow">PROGRAMA {game.season}</p><h1>ELIGE TUS BATALLAS</h1></div><p className="hint">El director decide la convocatoria. La forma y tus puntos aumentan tus opciones.</p></div><div className="calendarList">{calendar.map((r,i)=><article className={i===game.week?"current":i<game.week?"done":""} key={r.name}><span>{i<game.week?"✓":String(i+1).padStart(2,"0")}</span><div><b>{r.name}</b><small>{r.terrain} · {r.days}d</small></div><i>{r.type}</i><strong>{"★".repeat(Math.min(5,Math.ceil(r.prestige/3)))}</strong>{i===game.week&&<em>PRÓXIMA</em>}</article>)}</div></section>}
 
       {tab==="equipo"&&<section className="contentPage"><div className="teamHero"><p className="eyebrow">TU EQUIPO</p><h1>{game.team}</h1><div><span>ROL <b>{overall>82?"LÍDER":overall>74?"Cazador de etapas":"Gregario / Promesa"}</b></span><span>SALARIO <b>€{game.salary.toLocaleString("es-ES")}</b></span><span>CONTRATO <b>{game.contract}</b></span><span>CONFIANZA <b>{Math.round((game.morale+game.form)/2)}%</b></span></div></div><div className="squad"><h3>JERARQUÍA Y COMPETENCIA INTERNA</h3>{riders.filter(r=>r.team===game.team).concat([{name:game.name,team:game.team,score:overall,role:game.specialty}]).map(r=><article key={r.name}><div className="miniAvatar">{r.name.slice(0,2)}</div><div><b>{r.name}</b><small>{r.role}</small></div><strong>{r.score}</strong></article>)}</div></section>}
 
-      {tab==="mercado"&&<section className="contentPage"><div className="pageTitle"><div><p className="eyebrow">MERCADO DE CONTRATOS</p><h1>¿QUIÉN QUIERE TU FIRMA?</h1></div><div className="filters">{["Todos","WorldTour","ProTeam"].map(x=><button className={teamFilter===x?"active":""} onClick={()=>setTeamFilter(x)} key={x}>{x}</button>)}</div></div><div className="teamGrid">{filteredTeams.map(t=><article key={t.name}><div><span>{t.country}</span><i>{t.tier}</i></div><h3>{t.name}</h3><p>{t.focus} · {t.stars}</p><section><small>PRESTIGIO</small><b>{t.rating}</b></section><button onClick={()=>sign(t.name)}>{game.team===t.name?"EQUIPO ACTUAL":"NEGOCIAR CONTRATO"}</button></article>)}</div></section>}
+      {tab==="mercado"&&<section className="contentPage"><div className="pageTitle"><div><p className="eyebrow">MERCADO DE CONTRATOS</p><h1>¿QUIÉN QUIERE TU FIRMA?</h1></div><div className="filters">{["Todos","WorldTour","ProTeam"].map(x=><button className={teamFilter===x?"active":""} onClick={()=>setTeamFilter(x)} key={x}>{x}</button>)}</div></div><div className="teamGrid">{filteredTeams.map(t=><article key={t.name}><div><span>{t.country}</span><i>{t.tier}</i></div><h3>{t.name}</h3><p>{t.focus} · {t.stars}</p><section><small>PRESTIGIO</small><b>{t.rating}</b></section><button className={activeAction===`sign-${t.name}`?"doing":""} disabled={game.team===t.name} onClick={()=>sign(t.name)}>{game.team===t.name?"✓ EQUIPO ACTUAL":activeAction===`sign-${t.name}`?"NEGOCIANDO…":"NEGOCIAR CONTRATO"}</button></article>)}</div></section>}
 
       {tab==="ranking"&&<section className="contentPage"><div className="pageTitle"><div><p className="eyebrow">ÍNDICE DE RENDIMIENTO</p><h1>ÉLITE MUNDIAL 2026</h1></div><p className="hint">Valor de juego orientativo basado en nivel UCI, regularidad y perfil fantasy.</p></div><div className="rankingColumns"><div><h3 className="rankTitle">PELOTÓN PROFESIONAL</h3><div className="worldRanking">{riders.concat([{name:game.name,team:game.team,score:overall,role:game.specialty}]).sort((a,b)=>b.score-a.score).map((r,i)=><article className={r.name===game.name?"you":""} key={r.name}><span>{i+1}</span><div className="miniAvatar">{r.name.slice(0,2)}</div><div><b>{r.name}{r.name===game.name?" · TÚ":""}</b><small>{r.team} · {r.role}</small></div><strong>{r.score}</strong></article>)}</div></div><div><h3 className="rankTitle">COMUNIDAD MAÍLLOT · PUNTOS UCI</h3><div className="worldRanking community">{community.length?community.map((r,i)=><article key={`${r.riderName}-${i}`}><span>{i+1}</span><div className="miniAvatar">{r.riderName.slice(0,2)}</div><div><b>{r.riderName}</b><small>Temporada {r.season}</small></div><strong>{r.uciPoints}</strong></article>):<p className="noRanking">Sé el primero en entrar en la clasificación.</p>}</div></div></div></section>}
 
       {tab==="palmares"&&<section className="contentPage"><div className="pageTitle"><div><p className="eyebrow">LEGADO</p><h1>PALMARÉS Y ARCHIVO</h1></div><div className="bigNumber"><b>{game.wins??game.trophies.length}</b><small>VICTORIAS</small></div></div><div className="trophyGrid">{["Tour de France","Giro d'Italia","La Vuelta","Milano–Sanremo","Tour de Flandes","Paris–Roubaix","Liège–Bastogne–Liège","Il Lombardia","Mundial en ruta"].map(x=><article className={game.trophies.includes(x)?"won":""} key={x}><span>♛</span><b>{x}</b><small>{game.trophies.includes(x)?"CONQUISTADO":"PENDIENTE"}</small></article>)}</div>{(game.achievements??[]).length>0&&<div className="achievements"><h3>LOGROS DE CARRERA</h3>{game.achievements.map(x=><span key={x}>✦ {x}</span>)}</div>}<div className="history"><h3>LIBRO DE RESULTADOS</h3>{game.results.map((r,i)=><p key={`${r.race}-${i}`}><b>{r.place}.º</b><span>{r.race}</span><small>{r.note}</small><strong>+{r.points} UCI</strong></p>)}</div></section>}
     </div>
-    {showHelp&&<div className="modal" onClick={()=>setShowHelp(false)}><article onClick={e=>e.stopPropagation()}><button className="close" onClick={()=>setShowHelp(false)}>×</button><p className="eyebrow">TU PIZARRA</p><h2>Decidir, competir, progresar</h2><p>La forma impulsa el resultado; la energía limita tu calendario; la salud determina el riesgo. La estrategia “trabajar” mejora tu relación con el equipo, ir a rueda equilibra y atacar aumenta techo y desgaste.</p><div className="helpgrid"><div><b>Puntos UCI</b><p>Resultado × prestigio de carrera.</p></div><div><b>Fantasy index</b><p>Resultado más bonus por puesto.</p></div><div><b>Mercado</b><p>Media y puntos desbloquean contratos.</p></div><div><b>Guardado</b><p>La carrera se guarda en este dispositivo.</p></div></div></article></div>}
+    {showHelp&&<div className="modal" onClick={()=>setShowHelp(false)}><article onClick={e=>e.stopPropagation()}><button className="close" onClick={()=>setShowHelp(false)}>×</button><p className="eyebrow">TU PIZARRA</p><h2>Decidir, competir, progresar</h2><p>La forma impulsa el resultado; la energía limita tu calendario; la salud determina el riesgo. La estrategia “trabajar” mejora tu relación con el equipo, ir a rueda equilibra y atacar aumenta techo y desgaste.</p><div className="helpgrid"><div><b>Puntos UCI</b><p>Resultado × prestigio de carrera.</p></div><div><b>Fantasy index</b><p>Resultado más bonus por puesto.</p></div><div><b>Mercado</b><p>Media y puntos desbloquean contratos.</p></div><div><b>Guardado</b><p>La carrera se guarda automáticamente en tu cuenta.</p></div></div></article></div>}
+    {feedback&&<div className="modal resultModal" role="dialog" aria-modal="true" aria-labelledby="result-title"><article className={feedback.kind}><div className="resultIcon">{feedback.kind==="success"?"✓":feedback.kind==="danger"?"✚":"!"}</div><p className="eyebrow">{feedback.kicker}</p><h2 id="result-title">{feedback.title}</h2><p>{feedback.summary}</p><div className="changeList">{feedback.changes.map((change,i)=><div key={change}><span>{i+1}</span><b>{change}</b></div>)}</div>{feedback.detail&&<small className="resultDetail">{feedback.detail}</small>}<button className="resultCta" onClick={()=>setFeedback(null)}>ENTENDIDO · CONTINUAR →</button></article></div>}
   </main>
 }
