@@ -91,6 +91,37 @@ function MiniIcon({children}:{children:string}) { return <span className="icon" 
 function Meter({label,value,color="lime"}:{label:string,value:number,color?:string}) {
   return <div className="meter"><div><span>{label}</span><b>{Math.round(value)}</b></div><i><em className={color} style={{width:`${Math.max(0,Math.min(100,value))}%`}}/></i></div>
 }
+function stageTerrainFor(race:Race, stage:number) {
+  if(race.days===1) return race.terrain;
+  if(stage===race.days-1) return "Contrarreloj";
+  if(stage%5===4) return "Alta montaña";
+  if(stage%4===3) return "Media montaña";
+  if(stage%3===2) return "Sprint";
+  return "Llano";
+}
+function textHash(value:string) {
+  return [...value].reduce((sum,char)=>(sum*31+char.charCodeAt(0))%100000,17);
+}
+function profileFor(race:Race, stage:number) {
+  const terrain=stageTerrainFor(race,stage);
+  const seed=textHash(`${race.name}-${stage}`);
+  const mountainous=/Montaña|muros|Muros|Gravel|Mixto/.test(terrain);
+  const medium=/Media|Mixto|Gravel|muros|Muros/.test(terrain);
+  const chrono=/crono|Contrarreloj/.test(terrain);
+  const distance=chrono?24+seed%24:138+seed%79;
+  const elevation=mountainous?2900+seed%1900:medium?1700+seed%1300:550+seed%850;
+  const climbCount=mountainous?4+seed%3:medium?2+seed%3:seed%2;
+  const wind=8+seed%25;
+  const windDirection=["Lateral","De cara","Favorable"][seed%3];
+  const finish=mountainous?"Final en alto":chrono?"Meta técnica":/Sprint|Llano|rápida/.test(terrain)?"Sprint probable":"Final quebrado";
+  const bars=Array.from({length:30},(_,i)=>{
+    if(chrono) return 20+((i*7+seed)%18);
+    if(mountainous) return Math.min(96,18+((Math.sin((i+seed%7)/2.5)+1)*18)+Math.max(0,i-12)*2.4+(i%8===0?18:0));
+    if(medium) return 18+((Math.sin((i+seed%5)/2)+1)*20)+(i%9===0?20:0);
+    return 14+((Math.sin((i+seed%4)/3)+1)*8)+(i>22?i-22:0);
+  });
+  return {terrain,distance,elevation,climbCount,wind,windDirection,finish,bars,difficulty:mountainous?5:medium?4:chrono?3:2};
+}
 
 export default function CareerApp({initialUser}:{initialUser:User|null}) {
   const [game,setGame] = useState<Game|null>(null);
@@ -163,8 +194,19 @@ export default function CareerApp({initialUser}:{initialUser:User|null}) {
   const pulse=(action:string)=>{setActiveAction(action);setTimeout(()=>setActiveAction(""),650)};
   const flash=(text:string,kind:"success"|"warning"|"info"="info")=>{setMessageKind(kind);setMessage(text)};
   const currentRace = calendar[Math.min(game?.week ?? 0,calendar.length-1)];
+  const currentStage = game?.activeTour?.stage??1;
+  const stageProfile = profileFor(currentRace,currentStage);
   const overall = game ? Math.round(Object.values(game.stats).reduce((a,b)=>a+b,0)/6) : 0;
   const objective = game?.team.includes("UAE") || game?.team.includes("Visma") ? "Top 10 o ayudar al líder" : "Entrar en el top 25 / buscar fuga";
+  const tacticalAdvice = !game ? "" : game.energy<45
+    ? "Con poca energía, ir a rueda reduce el riesgo de hundimiento."
+    : /Montaña|muros|Muros/.test(stageProfile.terrain) && game.stats.MON>=74
+      ? "El perfil favorece tu escalada: atacar en el último puerto puede darte la etapa."
+      : /Sprint|Llano|rápida/.test(stageProfile.terrain) && game.stats.SPR>=74
+        ? "Guarda energía a rueda y lanza tu sprint en el final."
+        : /crono|Contrarreloj/.test(stageProfile.terrain)
+          ? "Es una crono individual: la estrategia agresiva aprovecha tu potencia, pero consume más."
+          : "Perfil poco favorable: trabajar para el líder mejora la confianza del equipo.";
   const filteredTeams = teams.filter(t=>teamFilter==="Todos" || t.tier===teamFilter);
 
   const createCareer=()=>{
@@ -196,8 +238,7 @@ export default function CareerApp({initialUser}:{initialUser:User|null}) {
     pulse(`race-${strategy}`);
     const r=currentRace;
     const stageNumber=game.activeTour?.stage??1;
-    const terrains=r.days===1?[r.terrain]:Array.from({length:r.days},(_,i)=>i===r.days-2?"Contrarreloj":i%5===3?"Alta montaña":i%4===2?"Media montaña":i%3===1?"Sprint":"Llano");
-    const stageTerrain=terrains[Math.min(stageNumber-1,terrains.length-1)];
+    const stageTerrain=stageTerrainFor(r,stageNumber);
     const statFit = /Montaña|muros|Muros/.test(stageTerrain)?game.stats.MON:/crono|Contrarreloj/.test(stageTerrain)?game.stats.CRONO:/rápida|Sprint|Llano/.test(stageTerrain)?game.stats.SPR:(overall+game.stats.RES)/2;
     const strat = strategy==="Ataque"?5:strategy==="A rueda"?2:-2;
     const fatigue = (r.days===1?Math.max(6,Math.round(r.days*2.2)):5) + (strategy==="Ataque"?7:0);
@@ -290,6 +331,15 @@ export default function CareerApp({initialUser}:{initialUser:User|null}) {
 
       {tab==="centro"&&<div className="dashboard">
         <section className="raceHero"><div className="raceTop"><span>{game.activeTour?`ETAPA ${game.activeTour.stage} / ${currentRace.days}`:"PRÓXIMO OBJETIVO"}</span><small>{currentRace.type} · {currentRace.level}</small></div><div className="raceName"><div className="raceBadge">{currentRace.name.slice(0,2).toUpperCase()}</div><div><p>{game.activeTour?`General ${game.activeTour.gc}.º · ${game.activeTour.points} pts regularidad`:currentRace.terrain} · {currentRace.days} {currentRace.days===1?"día":"días"}</p><h1>{currentRace.name}</h1><small>Objetivo del director: {objective}</small></div><div className="countdown"><b>{game.activeTour?game.activeTour.stage:Math.max(1,Math.round(game.energy/14))}</b><span>{game.activeTour?"ETAPA":"DÍAS"}<br/>{game.activeTour?"EN CURSO":"PARA SALIR"}</span></div></div>
+          <div className="stageBrief">
+            <div className="stageBriefHead"><div><span>PERFIL DE LA JORNADA</span><b>{stageProfile.terrain}</b></div><div className="difficulty"><small>DIFICULTAD</small><strong>{"◆".repeat(stageProfile.difficulty)}<i>{"◇".repeat(5-stageProfile.difficulty)}</i></strong></div></div>
+            <div className="profileChart" aria-label={`Perfil de etapa ${stageProfile.terrain}, ${stageProfile.distance} kilómetros y ${stageProfile.elevation} metros de desnivel`}>
+              <div className="profileBars">{stageProfile.bars.map((height,i)=><i key={i} style={{height:`${height}%`}} className={i>26?"finishBar":""}/>)}</div>
+              <span className="startFlag">SALIDA</span><span className="finishFlag">META</span>
+            </div>
+            <div className="stageFacts"><span><small>DISTANCIA</small><b>{stageProfile.distance} km</b></span><span><small>DESNIVEL +</small><b>{stageProfile.elevation.toLocaleString("es-ES")} m</b></span><span><small>PUERTOS</small><b>{stageProfile.climbCount||"—"}</b></span><span><small>VIENTO</small><b>{stageProfile.wind} km/h · {stageProfile.windDirection}</b></span><span><small>PREVISIÓN</small><b>{stageProfile.finish}</b></span></div>
+            <div className="tacticalAdvice"><span>◎ CONSEJO DEL DIRECTOR</span><p>{tacticalAdvice}</p></div>
+          </div>
           <div className="raceActions"><button className={activeAction==="race-Trabajo de equipo"?"doing":""} onClick={()=>race("Trabajo de equipo")}><span>♟</span><b>{activeAction==="race-Trabajo de equipo"?"SIMULANDO…":"TRABAJAR"}</b><small>Seguro · gana confianza</small></button><button className={activeAction==="race-A rueda"?"doing":""} onClick={()=>race("A rueda")}><span>◎</span><b>{activeAction==="race-A rueda"?"SIMULANDO…":"IR A RUEDA"}</b><small>Equilibrado · protege energía</small></button><button className={`attack ${activeAction==="race-Ataque"?"doing":""}`} onClick={()=>race("Ataque")}><span>⚡</span><b>{activeAction==="race-Ataque"?"SIMULANDO…":"ATACAR"}</b><small>Riesgo alto · gloria máxima</small></button></div>
         </section>
         <section className="metrics"><article><div><small>RANKING UCI</small><b>#{game.uci?Math.max(1,1840-Math.round(game.uci*1.8)):"—"}</b><span>{game.uci} pts</span></div><MiniIcon>↗</MiniIcon></article><article><div><small>VALOR DE MERCADO</small><b>€{game.value.toFixed(2)}M</b><span>Contrato hasta {game.contract}</span></div><MiniIcon>€</MiniIcon></article><article><div><small>CONFIANZA EQUIPO</small><b>{game.teamTrust??45}%</b><span>Reputación {game.reputation??12}</span></div><MiniIcon>✦</MiniIcon></article><article><div><small>FANTASY INDEX</small><b>{game.fantasy}</b><span>{game.raceDays??game.results.length} días de carrera</span></div><MiniIcon>F</MiniIcon></article></section>
