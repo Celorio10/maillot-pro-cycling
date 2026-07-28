@@ -335,7 +335,7 @@ export default function CareerApp({initialUser}:{initialUser:User|null}) {
     <aside>
       <div className="asideBrand"><div className="logoMark">M</div><b>MAÍLLOT<small>CAREER</small></b></div>
       <div className={`cloud ${cloudState}`}>{!initialUser?"○ Modo invitado · guardado local":cloudState==="loading"?"↻ Guardando…":cloudState==="error"?"! Error de guardado":"● Guardado en tu cuenta"}</div>
-      <div className="profile"><div className="avatar">{game.name.slice(0,2).toUpperCase()}</div><div><b>{game.name}</b><small>{game.country} · {game.age} años</small></div><span>{overall}</span></div>
+      <div className="profile"><div className="avatar">{game.name.slice(0,2).toUpperCase()}</div><div className="profileIdentity"><b>{game.name}</b><small>{game.country} · {game.age} años</small></div><div className="profileStats"><span><small>MEDIA</small><b>{overall}</b></span><span><small>UCI</small><b>{game.uci} <i>pts</i></b></span></div></div>
       <nav>{[["centro","⌂","Centro de carrera"],["calendario","▦","Calendario"],["entreno","△","Entrenamiento"],["equipo","♜","Mi equipo"],["mercado","↗","Mercado"],["ranking","★","Ranking mundial"],["palmares","♛","Palmarés"]].map(x=><button key={x[0]} className={tab===x[0]?"active":""} onClick={()=>setTab(x[0])}><MiniIcon>{x[1]}</MiniIcon>{x[2]}</button>)}</nav>
       <div className="seasonBox"><small>TEMPORADA</small><b>{game.season}</b><span>Semana {game.week+1} / {calendar.length}</span><i><em style={{width:`${(game.week/calendar.length)*100}%`}}/></i></div>
       <button className="reset" onClick={reset}>↺ Nueva carrera</button>
