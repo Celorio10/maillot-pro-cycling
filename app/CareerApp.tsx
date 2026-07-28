@@ -15,6 +15,7 @@ type Game = {
   stats: Record<string, number>; results: { race: string; place: number; points: number; note: string }[];
   trophies: string[]; injury: string; contract: number;
   reputation: number; teamTrust: number; wins: number; raceDays: number; achievements: string[];
+  seasonUci?: number; lastUciGain?: number;
   activeTour?: { race: string; stage: number; gc: number; points: number; mountain: number; youth: number; stageWins: number };
 };
 
@@ -86,6 +87,19 @@ const baseStats: Record<Specialty, Record<string, number>> = {
 };
 
 const defaultGame: Game = {name:"",age:19,country:"España",specialty:"Escalador",team:"Equipo Kern Pharma",season:2026,week:1,energy:92,form:64,morale:72,health:100,uci:0,fantasy:0,value:0.18,salary:54000,level:1,xp:0,stats:baseStats.Escalador,results:[],trophies:[],injury:"",contract:2027,reputation:12,teamTrust:45,wins:0,raceDays:0,achievements:[]};
+function normalizeGame(value:Partial<Game>):Game {
+  return {...defaultGame,...value,uci:Number(value.uci)||0,seasonUci:Number(value.seasonUci)||0,lastUciGain:Number(value.lastUciGain)||0,fantasy:Number(value.fantasy)||0,stats:{...baseStats[value.specialty??defaultGame.specialty],...(value.stats??{})},results:Array.isArray(value.results)?value.results:[],trophies:Array.isArray(value.trophies)?value.trophies:[],achievements:Array.isArray(value.achievements)?value.achievements:[]};
+}
+function uciPointsFor(place:number,prestige:number,scope:"stage"|"race"|"gc") {
+  let points=0;
+  if(place===1) points=prestige*(scope==="stage"?10:scope==="gc"?22:18);
+  else if(place<=3) points=prestige*(scope==="stage"?6:scope==="gc"?13:10);
+  else if(place<=10) points=Math.round(prestige*(scope==="stage"?3:scope==="gc"?7:5));
+  else if(place<=20) points=Math.round(prestige*(scope==="stage"?1.5:scope==="gc"?4:3));
+  else if(place<=40) points=Math.max(2,Math.round(prestige*(scope==="stage" ? 0.65 : 1.2)));
+  else if(place<=60) points=Math.max(1,Math.round(prestige*.45));
+  return Math.max(scope==="stage"?1:scope==="gc"?3:2,points);
+}
 
 function MiniIcon({children}:{children:string}) { return <span className="icon" aria-hidden>{children}</span> }
 function Meter({label,value,color="lime"}:{label:string,value:number,color?:string}) {
@@ -143,18 +157,18 @@ export default function CareerApp({initialUser}:{initialUser:User|null}) {
   useEffect(()=>{
     const load=async()=>{
       if(!initialUser) {
-        try { const local=localStorage.getItem("maillot-career"); if(local) setGame(JSON.parse(local)); } catch{}
+        try { const local=localStorage.getItem("maillot-career"); if(local) setGame(normalizeGame(JSON.parse(local))); } catch{}
         return;
       }
       setCloudState("loading");
       try {
         const response=await fetch("/api/saves");
         const data=await response.json();
-        const remote=(data.saves||[]) as SaveSummary[];
+        const remote=((data.saves||[]) as SaveSummary[]).map(save=>({...save,gameState:normalizeGame(save.gameState)}));
         setSaves(remote);
         const local=localStorage.getItem("maillot-career");
         if(!remote.length && local) {
-          const legacy={...defaultGame,...JSON.parse(local)} as Game;
+          const legacy=normalizeGame(JSON.parse(local));
           const created=await fetch("/api/saves",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({riderName:legacy.name,season:legacy.season,week:legacy.week,uciPoints:legacy.uci,gameState:legacy})});
           const result=await created.json();
           setSaveId(result.id); setGame(legacy); setScreen("juego");
@@ -245,7 +259,8 @@ export default function CareerApp({initialUser}:{initialUser:User|null}) {
     const roll=Math.random()*33;
     let place=Math.max(1,Math.round(110-(statFit*.72+game.form*.22+game.morale*.08+strat+roll)));
     if(strategy==="Trabajo de equipo") place+=Math.round(15+Math.random()*25);
-    const pts=place===1?r.prestige*18:place<=3?r.prestige*10:place<=10?r.prestige*5:place<=25?r.prestige*2:Math.max(0,25-place);
+    const isTour=r.days>1;
+    const stageAward=uciPointsFor(place,r.prestige,isTour?"stage":"race");
     const injured=Math.random()>(0.97-(100-game.health)/400);
     const note=injured?"Caída: contusión y 2 semanas de baja":strategy==="Trabajo de equipo"?"Objetivo de equipo cumplido":place<=10?"Resultado sobresaliente":"Kilómetros de aprendizaje";
     const currentGc=game.activeTour?.gc??Math.max(8,place+Math.round(Math.random()*14));
@@ -253,25 +268,25 @@ export default function CareerApp({initialUser}:{initialUser:User|null}) {
     const stagePoints=(game.activeTour?.points??0)+(place<=15?16-place:0);
     const mountain=(game.activeTour?.mountain??0)+(/montaña|Montaña/.test(stageTerrain)&&place<=10?11-place:0);
     const youth=game.age<=25?Math.max(1,gc-Math.round(Math.random()*8)):0;
-    const isTour=r.days>1;
     const finalStage=isTour&&stageNumber>=r.days;
     const eventPlace=isTour?gc:place;
-    const eventPoints=finalStage?(gc===1?r.prestige*22:gc<=3?r.prestige*13:gc<=10?r.prestige*7:gc<=25?r.prestige*3:0):isTour?Math.round(pts*.35):pts;
+    const gcAward=finalStage?uciPointsFor(gc,r.prestige,"gc"):0;
+    const eventPoints=stageAward+gcAward;
     const resultLabel=isTour&&!finalStage?`${r.name} · Etapa ${stageNumber}`:r.name;
-    const next:Game={...game,week:game.week+(isTour&&!finalStage?0:1),energy:Math.max(5,game.energy-fatigue),health:injured?62:Math.max(65,game.health-Math.ceil(fatigue/5)),form:Math.max(45,game.form-(finalStage&&r.days>10?7:1)),uci:game.uci+eventPoints,fantasy:game.fantasy+eventPoints+Math.max(0,12-place),value:game.value+eventPoints/850,salary:game.salary,xp:game.xp+Math.max(8,eventPoints/2),results:[{race:resultLabel,place:eventPlace,points:eventPoints,note},...game.results],injury:injured?"Contusión costal · 2 semanas":game.injury,trophies:eventPlace===1&&(!isTour||finalStage)?[...game.trophies,r.name]:game.trophies,reputation:(game.reputation??12)+(place<=10?2:0),teamTrust:Math.min(100,(game.teamTrust??45)+(strategy==="Trabajo de equipo"?4:place<=10?2:-1)),wins:(game.wins??0)+(place===1?1:0),raceDays:(game.raceDays??0)+1,achievements:[...(game.achievements??[])]};
+    const next:Game={...game,week:game.week+(isTour&&!finalStage?0:1),energy:Math.max(5,game.energy-fatigue),health:injured?62:Math.max(65,game.health-Math.ceil(fatigue/5)),form:Math.max(45,game.form-(finalStage&&r.days>10?7:1)),uci:(game.uci??0)+eventPoints,seasonUci:(game.seasonUci??0)+eventPoints,lastUciGain:eventPoints,fantasy:(game.fantasy??0)+eventPoints+Math.max(0,12-place),value:game.value+eventPoints/850,salary:game.salary,xp:game.xp+Math.max(8,eventPoints/2),results:[{race:resultLabel,place:eventPlace,points:eventPoints,note},...game.results],injury:injured?"Contusión costal · 2 semanas":game.injury,trophies:eventPlace===1&&(!isTour||finalStage)?[...game.trophies,r.name]:game.trophies,reputation:(game.reputation??12)+(place<=10?2:0),teamTrust:Math.min(100,(game.teamTrust??45)+(strategy==="Trabajo de equipo"?4:place<=10?2:-1)),wins:(game.wins??0)+(place===1?1:0),raceDays:(game.raceDays??0)+1,achievements:[...(game.achievements??[])]};
     if(isTour&&!finalStage) next.activeTour={race:r.name,stage:stageNumber+1,gc,points:stagePoints,mountain,youth,stageWins:(game.activeTour?.stageWins??0)+(place===1?1:0)};
     else next.activeTour=undefined;
     if(place===1&&!next.achievements.includes("Primera victoria"))next.achievements.push("Primera victoria");
     if(finalStage&&gc<=10&&!next.achievements.includes("Top 10 en vuelta"))next.achievements.push("Top 10 en vuelta");
-    if(next.week>=calendar.length){next.season++;next.week=0;next.age++;next.contract=Math.max(next.contract,next.season+1);next.energy=92;next.form=58;next.morale=Math.min(100,next.morale+10)}
+    if(next.week>=calendar.length){next.season++;next.week=0;next.age++;next.contract=Math.max(next.contract,next.season+1);next.energy=92;next.form=58;next.morale=Math.min(100,next.morale+10);next.seasonUci=0}
     setGame(next); flash(`${resultLabel} completada: ${place}.º${isTour?` · General ${gc}.º`:""} · +${eventPoints} UCI`,"success");
     setFeedback({
       kind:injured?"danger":place<=10?"success":"warning",
       kicker:injured?"PARTE MÉDICO":isTour&&!finalStage?`ETAPA ${stageNumber} COMPLETADA`:"RESULTADO OFICIAL",
       title:`${place}.º en ${resultLabel}`,
       summary:injured?"Una caída ha condicionado la jornada. El equipo médico recomienda detener la carga.":place===1?"¡Victoria! Has levantado los brazos y tu reputación se dispara.":place<=10?"Gran actuación: cumples el objetivo y ganas peso dentro del equipo.":note,
-      changes:[`+${eventPoints} puntos UCI`,`Energía −${fatigue}`,isTour?`General: ${gc}.º`:`Confianza: ${next.teamTrust}%`,place===1?"Victoria añadida al palmarés":strategy==="Trabajo de equipo"?"El director valora tu trabajo":"Experiencia acumulada"],
-      detail:isTour&&!finalStage?`La vuelta continúa. Próxima salida: etapa ${stageNumber+1} de ${r.days}.`:`Resultado archivado en tu palmarés. ${note}.`
+      changes:[`+${eventPoints} puntos UCI · Total ${next.uci}`,`Energía −${fatigue}`,isTour?`General: ${gc}.º`:`Confianza: ${next.teamTrust}%`,place===1?"Victoria añadida al palmarés":strategy==="Trabajo de equipo"?"El director valora tu trabajo":"Experiencia acumulada"],
+      detail:`Puntuación: ${stageAward} por la ${isTour?"etapa":"carrera"}${gcAward?` + ${gcAward} por la clasificación general`:""}. ${isTour&&!finalStage?`La vuelta continúa con la etapa ${stageNumber+1} de ${r.days}.`:`Resultado archivado. ${note}.`}`
     });
   };
   const sign=(name:string)=>{
@@ -342,7 +357,7 @@ export default function CareerApp({initialUser}:{initialUser:User|null}) {
           </div>
           <div className="raceActions"><button className={activeAction==="race-Trabajo de equipo"?"doing":""} onClick={()=>race("Trabajo de equipo")}><span>♟</span><b>{activeAction==="race-Trabajo de equipo"?"SIMULANDO…":"TRABAJAR"}</b><small>Seguro · gana confianza</small></button><button className={activeAction==="race-A rueda"?"doing":""} onClick={()=>race("A rueda")}><span>◎</span><b>{activeAction==="race-A rueda"?"SIMULANDO…":"IR A RUEDA"}</b><small>Equilibrado · protege energía</small></button><button className={`attack ${activeAction==="race-Ataque"?"doing":""}`} onClick={()=>race("Ataque")}><span>⚡</span><b>{activeAction==="race-Ataque"?"SIMULANDO…":"ATACAR"}</b><small>Riesgo alto · gloria máxima</small></button></div>
         </section>
-        <section className="metrics"><article><div><small>RANKING UCI</small><b>#{game.uci?Math.max(1,1840-Math.round(game.uci*1.8)):"—"}</b><span>{game.uci} pts</span></div><MiniIcon>↗</MiniIcon></article><article><div><small>VALOR DE MERCADO</small><b>€{game.value.toFixed(2)}M</b><span>Contrato hasta {game.contract}</span></div><MiniIcon>€</MiniIcon></article><article><div><small>CONFIANZA EQUIPO</small><b>{game.teamTrust??45}%</b><span>Reputación {game.reputation??12}</span></div><MiniIcon>✦</MiniIcon></article><article><div><small>FANTASY INDEX</small><b>{game.fantasy}</b><span>{game.raceDays??game.results.length} días de carrera</span></div><MiniIcon>F</MiniIcon></article></section>
+        <section className="metrics"><article className="uciMetric"><div><small>RANKING UCI · TOTAL CARRERA</small><b>{game.uci?`${game.uci} pts`:"0 pts"}</b><span>Temporada: {game.seasonUci??0} · Última prueba: +{game.lastUciGain??0}</span></div><MiniIcon>↗</MiniIcon></article><article><div><small>VALOR DE MERCADO</small><b>€{game.value.toFixed(2)}M</b><span>Contrato hasta {game.contract}</span></div><MiniIcon>€</MiniIcon></article><article><div><small>CONFIANZA EQUIPO</small><b>{game.teamTrust??45}%</b><span>Reputación {game.reputation??12}</span></div><MiniIcon>✦</MiniIcon></article><article><div><small>FANTASY INDEX</small><b>{game.fantasy}</b><span>{game.raceDays??game.results.length} días de carrera</span></div><MiniIcon>F</MiniIcon></article></section>
         <div className="columns"><section className="panel"><div className="panelHead"><h3>ESTADO DEL CORREDOR</h3><button onClick={()=>setTab("entreno")}>GESTIONAR →</button></div><div className="body"><Meter label="Forma competitiva" value={game.form}/><Meter label="Energía disponible" value={game.energy} color="amber"/><Meter label="Moral" value={game.morale} color="blue"/><Meter label="Salud" value={game.health} color="red"/>{game.injury&&<p className="injury">✚ {game.injury}</p>}</div></section>
           <section className="panel"><div className="panelHead"><h3>ÚLTIMOS RESULTADOS</h3><button onClick={()=>setTab("palmares")}>VER TODO →</button></div><div className="results">{game.results.length?game.results.slice(0,4).map(r=><div key={r.race}><span className={r.place<=10?"good":""}>{r.place}.º</span><div><b>{r.race}</b><small>{r.note}</small></div><strong>+{r.points}</strong></div>):<div className="empty">Aún no has tomado la salida.<small>Tu dorsal espera su primera historia.</small></div>}</div></section></div>
       </div>}
