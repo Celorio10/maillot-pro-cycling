@@ -14,7 +14,7 @@ npm run dev
 
 ## Cloudflare
 
-El proyecto está configurado para el Worker `maillotjuego` y la base D1
+El proyecto está configurado para el Worker `mailloteljuego` y la base D1
 `maillot-pro-cycling-db`.
 
 ```bash
@@ -49,7 +49,7 @@ https://TU-DOMINIO/api/auth/google/callback
 Para el subdominio inicial:
 
 ```text
-https://maillotjuego.celorio10.workers.dev/api/auth/google/callback
+https://mailloteljuego.celorio10.workers.dev/api/auth/google/callback
 ```
 
 No guardes secretos en GitHub ni en `wrangler.jsonc`.
