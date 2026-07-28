@@ -5,6 +5,14 @@ import { useEffect, useRef, useState } from "react";
 type Specialty = "Escalador" | "Clasicómano" | "Sprinter" | "Contrarrelojista" | "Todoterreno";
 type Race = { name: string; type: string; level: string; terrain: string; days: number; prestige: number };
 type Rider = { name: string; team: string; score: number; role: string };
+type UciRankingRider = {
+  rank: number; previousRank: number; name: string; team: string; nation: string;
+  nationName: string; age: number|null; points: number;
+};
+type UciRankingResponse = {
+  riders: UciRankingRider[]; season: number; total: number; publishedAt: string|null;
+  checkedAt: string; source: string;
+};
 type User = { email: string; displayName: string };
 type SaveSummary = { id: string; riderName: string; season: number; week: number; uciPoints: number; gameState: Game; updatedAt: string };
 type Feedback = { kind: "success"|"warning"|"danger"; kicker: string; title: string; summary: string; changes: string[]; detail?: string };
@@ -176,6 +184,8 @@ export default function CareerApp({initialUser}:{initialUser:User|null}) {
   const [saveId,setSaveId] = useState<string|null>(null);
   const [saves,setSaves] = useState<SaveSummary[]>([]);
   const [community,setCommunity] = useState<{riderName:string;season:number;uciPoints:number}[]>([]);
+  const [uciRanking,setUciRanking] = useState<UciRankingResponse|null>(null);
+  const [uciRankingState,setUciRankingState] = useState<"loading"|"fresh"|"cached"|"error">("loading");
   const [cloudState,setCloudState] = useState<"idle"|"loading"|"saved"|"error">("idle");
   const [draft,setDraft] = useState(defaultGame);
   const [screen,setScreen] = useState("inicio");
@@ -235,6 +245,23 @@ export default function CareerApp({initialUser}:{initialUser:User|null}) {
   useEffect(()=>{
     if(tab!=="ranking")return;
     fetch("/api/leaderboard").then(r=>r.json()).then(d=>setCommunity(d.leaderboard||[])).catch(()=>setCommunity([]));
+    let cachedRanking:UciRankingResponse|null=null;
+    try { cachedRanking=JSON.parse(localStorage.getItem("maillot-uci-ranking")||"null"); } catch {}
+    Promise.resolve().then(()=>{
+      setUciRankingState(cachedRanking?"cached":"loading");
+      if(cachedRanking) setUciRanking(cachedRanking);
+    });
+    fetch("/api/uci-ranking",{cache:"no-store"})
+      .then(async response=>{
+        if(!response.ok) throw new Error("UCI no disponible");
+        return response.json() as Promise<UciRankingResponse>;
+      })
+      .then(data=>{
+        setUciRanking(data);
+        setUciRankingState("fresh");
+        localStorage.setItem("maillot-uci-ranking",JSON.stringify(data));
+      })
+      .catch(()=>setUciRankingState(cachedRanking?"cached":"error"));
   },[tab]);
   useEffect(()=>{
     if(!message)return;
@@ -452,7 +479,7 @@ export default function CareerApp({initialUser}:{initialUser:User|null}) {
 
       {tab==="mercado"&&<section className="contentPage"><div className="pageTitle"><div><p className="eyebrow">MERCADO DE CONTRATOS</p><h1>¿QUIÉN QUIERE TU FIRMA?</h1></div><div className="filters">{["Todos","WorldTour","ProTeam"].map(x=><button className={teamFilter===x?"active":""} onClick={()=>setTeamFilter(x)} key={x}>{x}</button>)}</div></div><div className="teamGrid">{filteredTeams.map(t=><article key={t.name}><div><span>{t.country}</span><i>{t.tier}</i></div><h3>{t.name}</h3><p>{t.focus} · {t.stars}</p><section><small>PRESTIGIO</small><b>{t.rating}</b></section><button className={activeAction===`sign-${t.name}`?"doing":""} disabled={game.team===t.name} onClick={()=>sign(t.name)}>{game.team===t.name?"✓ EQUIPO ACTUAL":activeAction===`sign-${t.name}`?"NEGOCIANDO…":"NEGOCIAR CONTRATO"}</button></article>)}</div></section>}
 
-      {tab==="ranking"&&<section className="contentPage"><div className="pageTitle"><div><p className="eyebrow">ÍNDICE DE RENDIMIENTO</p><h1>ÉLITE MUNDIAL 2026</h1></div><p className="hint">Valor de juego orientativo basado en nivel UCI, regularidad y perfil fantasy.</p></div><div className="rankingColumns"><div><h3 className="rankTitle">PELOTÓN PROFESIONAL</h3><div className="worldRanking">{riders.concat([{name:game.name,team:game.team,score:overall,role:game.specialty}]).sort((a,b)=>b.score-a.score).map((r,i)=><article className={r.name===game.name?"you":""} key={r.name}><span>{i+1}</span><div className="miniAvatar">{r.name.slice(0,2)}</div><div><b>{r.name}{r.name===game.name?" · TÚ":""}</b><small>{r.team} · {r.role}</small></div><strong>{r.score}</strong></article>)}</div></div><div><h3 className="rankTitle">COMUNIDAD MAÍLLOT · PUNTOS UCI</h3><div className="worldRanking community">{community.length?community.map((r,i)=><article key={`${r.riderName}-${i}`}><span>{i+1}</span><div className="miniAvatar">{r.riderName.slice(0,2)}</div><div><b>{r.riderName}</b><small>Temporada {r.season}</small></div><strong>{r.uciPoints}</strong></article>):<p className="noRanking">Sé el primero en entrar en la clasificación.</p>}</div></div></div></section>}
+      {tab==="ranking"&&<section className="contentPage"><div className="pageTitle"><div><p className="eyebrow">CLASIFICACIÓN OFICIAL</p><h1>UCI WORLD RANKING {uciRanking?.season??game.season}</h1></div><p className="hint">Puntos oficiales UCI de carretera · Élite masculina · clasificación individual.</p></div><div className={`uciStatus ${uciRankingState}`}><span>{uciRankingState==="loading"?"↻":uciRankingState==="fresh"?"●":uciRankingState==="cached"?"◐":"!"}</span><div><b>{uciRankingState==="loading"?"ACTUALIZANDO DESDE UCI…":uciRankingState==="fresh"?"DATOS OFICIALES ACTUALIZADOS":uciRankingState==="cached"?"MOSTRANDO LA ÚLTIMA COPIA DISPONIBLE":"CLASIFICACIÓN TEMPORALMENTE NO DISPONIBLE"}</b><small>{uciRanking?.publishedAt?`Publicada el ${new Date(uciRanking.publishedAt).toLocaleDateString("es-ES",{day:"2-digit",month:"long",year:"numeric"})} · ${uciRanking.source}`:"La app volverá a intentarlo al abrir esta pantalla."}</small></div>{uciRankingState==="loading"&&<i/>}</div><div className="rankingColumns"><div><h3 className="rankTitle">PELOTÓN PROFESIONAL · PUNTOS UCI</h3><div className="worldRanking officialRanking">{uciRanking?.riders.length?uciRanking.riders.map(r=>{const movement=r.previousRank-r.rank;return <article key={`${r.rank}-${r.name}`}><span>{r.rank}</span><div className="rankMove">{movement>0?`↑${movement}`:movement<0?`↓${Math.abs(movement)}`:"—"}</div><div><b>{r.name}</b><small>{r.nation} · {r.team}{r.age?` · ${r.age} años`:""}</small></div><strong>{r.points.toLocaleString("es-ES",{maximumFractionDigits:2})}<i>pts</i></strong></article>}):<p className="noRanking">{uciRankingState==="loading"?"Consultando la última publicación de la UCI…":"No se ha podido cargar el ranking. Vuelve a abrir esta pestaña para reintentarlo."}</p>}</div><a className="uciSource" href="https://www.uci.org/discipline/road/6TBjsDD8902tud440iv1Cu?tab=rankings" target="_blank" rel="noreferrer">VER CLASIFICACIÓN EN UCI.ORG ↗</a></div><div><h3 className="rankTitle">COMUNIDAD MAÍLLOT · PUNTOS DE CARRERA</h3><div className="playerRankCard"><small>TU CORREDOR</small><b>{game.name}</b><strong>{game.uci.toLocaleString("es-ES")} <i>pts UCI</i></strong><span>Media de juego {overall} · {game.team}</span></div><div className="worldRanking community">{community.length?community.map((r,i)=><article key={`${r.riderName}-${i}`}><span>{i+1}</span><div className="miniAvatar">{r.riderName.slice(0,2)}</div><div><b>{r.riderName}</b><small>Temporada {r.season}</small></div><strong>{r.uciPoints.toLocaleString("es-ES")}</strong></article>):<p className="noRanking">Sé el primero en entrar en la clasificación.</p>}</div></div></div></section>}
 
       {tab==="palmares"&&<section className="contentPage"><div className="pageTitle"><div><p className="eyebrow">LEGADO</p><h1>PALMARÉS Y ARCHIVO</h1></div><div className="bigNumber"><b>{game.wins??game.trophies.length}</b><small>VICTORIAS · {game.dnfs??0} DNF</small></div></div><div className="trophyGrid">{["Tour de France","Giro d'Italia","La Vuelta","Milano–Sanremo","Tour de Flandes","Paris–Roubaix","Liège–Bastogne–Liège","Il Lombardia","Mundial en ruta"].map(x=><article className={game.trophies.includes(x)?"won":""} key={x}><span>♛</span><b>{x}</b><small>{game.trophies.includes(x)?"CONQUISTADO":"PENDIENTE"}</small></article>)}</div>{(game.achievements??[]).length>0&&<div className="achievements"><h3>LOGROS DE CARRERA</h3>{game.achievements.map(x=><span key={x}>✦ {x}</span>)}</div>}{(game.seasonHistory??[]).length>0&&<div className="seasonArchive"><h3>ANUARIO DE TEMPORADAS</h3>{game.seasonHistory?.map(s=><article key={s.season}><div><b>{s.season}</b><small>{s.team}</small></div><span><strong>{s.uci}</strong><small>UCI</small></span><span><strong>{s.wins}</strong><small>VICTORIAS</small></span><span><strong>{s.top10}</strong><small>TOP 10</small></span><em>{s.verdict}</em></article>)}</div>}<div className="history"><h3>LIBRO DE RESULTADOS</h3>{game.results.map((r,i)=><p key={`${r.race}-${i}`}><b>{r.place===0?"DNF":`${r.place}.º`}</b><span>{r.race}</span><small>{r.note}</small><strong>+{r.points} UCI</strong></p>)}</div></section>}
     </div>
