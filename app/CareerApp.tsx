@@ -145,6 +145,32 @@ function profileFor(race:Race, stage:number) {
   return {terrain,distance,elevation,climbCount,wind,windDirection,finish,bars,difficulty:mountainous?5:medium?4:chrono?3:2};
 }
 
+function ShareHub({game,onClose}:{game:Game|null;onClose:()=>void}) {
+  const [shareUrl,setShareUrl]=useState("https://www.mailloteljuego.es");
+  const [copied,setCopied]=useState(false);
+  useEffect(()=>{
+    const url=new URL(window.location.origin);
+    url.searchParams.set("utm_source","player");
+    url.searchParams.set("utm_medium","share");
+    url.searchParams.set("utm_campaign","maillot_launch");
+    setShareUrl(url.toString());
+  },[]);
+  const text=game?.name
+    ? `🚴 ${game.name} ya suma ${game.uci} puntos UCI y ${game.wins??0} victorias en Maíllot. ¿Puedes construir una carrera mejor?`
+    : "🚴 De promesa a leyenda: crea tu ciclista, elige equipo y conquista el pelotón en Maíllot.";
+  const encodedText=encodeURIComponent(text); const encodedUrl=encodeURIComponent(shareUrl);
+  const nativeShare=async()=>{
+    if(navigator.share) {
+      try { await navigator.share({title:"Maíllot — Pro Cycling Career",text,url:shareUrl}); } catch{}
+    } else {
+      await navigator.clipboard.writeText(`${text} ${shareUrl}`); setCopied(true);
+    }
+  };
+  const copy=async()=>{await navigator.clipboard.writeText(shareUrl);setCopied(true);setTimeout(()=>setCopied(false),2400)};
+  const open=(url:string)=>window.open(url,"_blank","noopener,noreferrer,width=720,height=620");
+  return <div className="modal shareModal" role="dialog" aria-modal="true" aria-labelledby="share-title" onClick={onClose}><article onClick={event=>event.stopPropagation()}><button className="close" onClick={onClose}>×</button><div className="shareMark">↗</div><p className="eyebrow">HAZ CRECER EL PELOTÓN</p><h2 id="share-title">Reta a tus amigos</h2><p>{game?`Comparte tu carrera: ${game.season}, ${game.uci} puntos UCI y ${game.wins??0} victorias.`:"Invita a otros aficionados a escribir su propia carrera profesional."}</p><div className="sharePreview"><span>MAÍLLOT</span><b>{text}</b><small>{shareUrl.replace(/^https?:\/\//,"").split("?")[0]}</small></div><button className="nativeShare" onClick={nativeShare}><span>◎</span><div><b>INSTAGRAM, TIKTOK Y MÁS</b><small>Abrir el menú de compartir del móvil</small></div><strong>→</strong></button><div className="shareGrid"><button className="shareX" onClick={()=>open(`https://twitter.com/intent/tweet?text=${encodedText}&url=${encodedUrl}`)}><b>𝕏</b><span>X</span></button><button className="shareWhatsApp" onClick={()=>open(`https://wa.me/?text=${encodedText}%20${encodedUrl}`)}><b>◉</b><span>WhatsApp</span></button><button className="shareFacebook" onClick={()=>open(`https://www.facebook.com/sharer/sharer.php?u=${encodedUrl}`)}><b>f</b><span>Facebook</span></button><button className="shareTelegram" onClick={()=>open(`https://t.me/share/url?url=${encodedUrl}&text=${encodedText}`)}><b>➤</b><span>Telegram</span></button></div><button className={`copyShare ${copied?"copied":""}`} onClick={copy}>{copied?"✓ ENLACE COPIADO":"□ COPIAR ENLACE"}</button><small className="shareNote">En ordenador, copia el enlace para Instagram o TikTok. En el móvil, usa el menú nativo para elegir la aplicación instalada.</small></article></div>;
+}
+
 export default function CareerApp({initialUser}:{initialUser:User|null}) {
   const [game,setGame] = useState<Game|null>(null);
   const [saveId,setSaveId] = useState<string|null>(null);
@@ -160,6 +186,7 @@ export default function CareerApp({initialUser}:{initialUser:User|null}) {
   const [activeAction,setActiveAction] = useState("");
   const [teamFilter,setTeamFilter] = useState("Todos");
   const [showHelp,setShowHelp] = useState(false);
+  const [shareOpen,setShareOpen] = useState(false);
   const [planningSelection,setPlanningSelection] = useState<number[]>([]);
   const firstLoad = useRef(true);
 
@@ -363,7 +390,7 @@ export default function CareerApp({initialUser}:{initialUser:User|null}) {
   const logout=async()=>{await fetch("/api/auth",{method:"DELETE"});window.location.href="/"};
 
   if(!game || screen==="inicio") return <main className="start">
-    <header className="brandbar"><div className="logoMark">M</div><div><b>MAÍLLOT</b><small>PRO CYCLING CAREER</small></div><div className="account">{initialUser?<><span><b>{initialUser.displayName}</b><small>Cuenta sincronizada</small></span><button onClick={logout}>SALIR</button></>:<a className="signin" href="/auth">INICIAR SESIÓN</a>}<button onClick={()=>setShowHelp(true)}>GUÍA</button></div></header>
+    <header className="brandbar"><div className="logoMark">M</div><div><b>MAÍLLOT</b><small>PRO CYCLING CAREER</small></div><div className="account">{initialUser?<><span><b>{initialUser.displayName}</b><small>Cuenta sincronizada</small></span><button onClick={logout}>SALIR</button></>:<a className="signin" href="/auth">INICIAR SESIÓN</a>}<button className="shareTrigger" onClick={()=>setShareOpen(true)}>↗ INVITAR</button><button onClick={()=>setShowHelp(true)}>GUÍA</button></div></header>
     <section className="hero">
       <div className="heroCopy"><p className="eyebrow">MODO CARRERA · TEMPORADA 2026</p><h1>DE PROMESA<br/>A <span>LEYENDA.</span></h1><p>Cada pedalada cuenta. Elige equipo, prepara tu calendario y sobrevive al pelotón: contratos, lesiones, órdenes de equipo, grandes vueltas y cinco monumentos.</p>
         <div className="facts"><span><b>28</b> equipos</span><span><b>13</b> grandes citas</span><span><b>∞</b> carreras posibles</span></div>
@@ -382,6 +409,7 @@ export default function CareerApp({initialUser}:{initialUser:User|null}) {
       </div>
     </section>
     <section className="database"><div><p className="eyebrow">BASE DE DATOS 2026</p><h2>EL PELOTÓN TE ESPERA</h2></div><div className="riderStrip">{riders.slice(0,5).map((r,i)=><article key={r.name}><span>#{i+1}</span><div><b>{r.name}</b><small>{r.team}</small></div><strong>{r.score}</strong></article>)}</div></section>
+    {shareOpen&&<ShareHub game={game} onClose={()=>setShareOpen(false)}/>}
     {showHelp&&<div className="modal" onClick={()=>setShowHelp(false)}><article onClick={e=>e.stopPropagation()}><button className="close" onClick={()=>setShowHelp(false)}>×</button><p className="eyebrow">MANUAL DEL DIRECTOR</p><h2>Cómo llegar al arcoíris</h2><p>Entrena para subir atributos, descansa antes de tus objetivos y elige una estrategia en cada carrera. Los puntos UCI abren puertas; el rendimiento, la moral y el trabajo de equipo deciden tu rol.</p><div className="helpgrid"><div><b>Forma</b><p>Rendimiento inmediato. Cae tras competir.</p></div><div><b>Energía</b><p>Reserva física. Con poca energía aumenta el riesgo.</p></div><div><b>Salud</b><p>Lesiones y carga acumulada.</p></div><div><b>Fantasy</b><p>Premia puestos, regularidad y protagonismo.</p></div></div></article></div>}
   </main>;
 
@@ -395,7 +423,7 @@ export default function CareerApp({initialUser}:{initialUser:User|null}) {
       <button className="reset" onClick={reset}>↺ Nueva carrera</button>
     </aside>
     <div className="workspace">
-      <header><div><small>{game.season} · SEMANA {game.yearWeek??1} DE 52</small><h2>{tab==="centro"?"CENTRO DE CARRERA":tab.toUpperCase()}</h2></div><div className="topStats"><span><i className="dot green"/>Forma <b>{game.form}</b></span><span><i className="dot amber"/>Energía <b>{game.energy}</b></span><span><i className="dot red"/>Salud <b>{game.health}%</b></span><button onClick={()=>setShowHelp(true)}>?</button></div></header>
+      <header><div><small>{game.season} · SEMANA {game.yearWeek??1} DE 52</small><h2>{tab==="centro"?"CENTRO DE CARRERA":tab.toUpperCase()}</h2></div><div className="topStats"><span><i className="dot green"/>Forma <b>{game.form}</b></span><span><i className="dot amber"/>Energía <b>{game.energy}</b></span><span><i className="dot red"/>Salud <b>{game.health}%</b></span><button className="shareTop" onClick={()=>setShareOpen(true)}>↗ INVITAR</button><button onClick={()=>setShowHelp(true)}>?</button></div></header>
       {message&&<div className={`toast ${messageKind}`} role="status" aria-live="polite"><i>{messageKind==="success"?"✓":messageKind==="warning"?"!":"i"}</i><div><span>{messageKind==="success"?"ACCIÓN COMPLETADA":messageKind==="warning"?"ATENCIÓN":"RADIO DEL EQUIPO"}</span><b>{message}</b></div><em></em><button aria-label="Cerrar notificación" onClick={()=>setMessage("")}>×</button></div>}
 
       {tab==="centro"&&<div className="dashboard">
@@ -432,5 +460,6 @@ export default function CareerApp({initialUser}:{initialUser:User|null}) {
     {game.pendingSeasonSummary&&!feedback&&<div className="modal seasonSummaryModal" role="dialog" aria-modal="true"><article><p className="eyebrow">INFORME FINAL · {game.pendingSeasonSummary.season}</p><h2>Temporada completada</h2><p className="seasonVerdict">{game.pendingSeasonSummary.verdict}</p><div className="seasonScore"><div><small>PUNTOS UCI</small><b>{game.pendingSeasonSummary.uci}</b></div><div><small>VALORACIÓN</small><b>{game.pendingSeasonSummary.ratingStart} → {game.pendingSeasonSummary.ratingEnd}</b></div></div><div className="seasonSummaryGrid"><span><b>{game.pendingSeasonSummary.wins}</b><small>VICTORIAS</small></span><span><b>{game.pendingSeasonSummary.top10}</b><small>TOP 10</small></span><span><b>{game.pendingSeasonSummary.raceDays}</b><small>DÍAS DE CARRERA</small></span><span><b>{game.pendingSeasonSummary.dnfs}</b><small>ABANDONOS</small></span><span><b>{game.pendingSeasonSummary.missed}</b><small>CONVOCATORIAS PERDIDAS</small></span><span><b>{game.pendingSeasonSummary.bestPlace===999?"—":`${game.pendingSeasonSummary.bestPlace}.º`}</b><small>MEJOR RESULTADO</small></span></div><div className="directorVerdict"><span>VALORACIÓN DEL DIRECTOR</span><p>{game.pendingSeasonSummary.team} cierra el año con este balance. El informe queda guardado permanentemente en tu palmarés.</p>{game.pendingSeasonSummary.trophies.length>0&&<strong>♛ {game.pendingSeasonSummary.trophies.join(" · ")}</strong>}</div><button className="resultCta" onClick={()=>setGame({...game,pendingSeasonSummary:undefined})}>COMENZAR TEMPORADA {game.season} →</button></article></div>}
     {showHelp&&<div className="modal" onClick={()=>setShowHelp(false)}><article onClick={e=>e.stopPropagation()}><button className="close" onClick={()=>setShowHelp(false)}>×</button><p className="eyebrow">TU PIZARRA</p><h2>Decidir, competir, progresar</h2><p>La forma impulsa el resultado; la energía limita tu calendario; la salud determina el riesgo. Cada entrenamiento o descanso consume una semana y puede hacerte perder una carrera.</p><div className="helpgrid"><div><b>Puntos UCI</b><p>Resultado × prestigio de carrera.</p></div><div><b>Calendario</b><p>52 semanas y convocatorias pactadas.</p></div><div><b>Caídas</b><p>Pueden causar lesión o abandono.</p></div><div><b>Guardado</b><p>La carrera se guarda automáticamente en tu cuenta.</p></div></div></article></div>}
     {feedback&&<div className="modal resultModal" role="dialog" aria-modal="true" aria-labelledby="result-title"><article className={feedback.kind}><div className="resultIcon">{feedback.kind==="success"?"✓":feedback.kind==="danger"?"✚":"!"}</div><p className="eyebrow">{feedback.kicker}</p><h2 id="result-title">{feedback.title}</h2><p>{feedback.summary}</p><div className="changeList">{feedback.changes.map((change,i)=><div key={change}><span>{i+1}</span><b>{change}</b></div>)}</div>{feedback.detail&&<small className="resultDetail">{feedback.detail}</small>}<button className="resultCta" onClick={()=>setFeedback(null)}>ENTENDIDO · CONTINUAR →</button></article></div>}
+    {shareOpen&&<ShareHub game={game} onClose={()=>setShareOpen(false)}/>}
   </main>
 }
