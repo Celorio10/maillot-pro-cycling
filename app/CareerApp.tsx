@@ -243,8 +243,8 @@ export default function CareerApp({initialUser}:{initialUser:User|null}) {
     return()=>clearTimeout(timer);
   },[game,saveId,initialUser]);
   useEffect(()=>{
-    if(tab!=="ranking")return;
-    fetch("/api/leaderboard").then(r=>r.json()).then(d=>setCommunity(d.leaderboard||[])).catch(()=>setCommunity([]));
+    if(screen!=="inicio"&&tab!=="ranking")return;
+    if(tab==="ranking") fetch("/api/leaderboard").then(r=>r.json()).then(d=>setCommunity(d.leaderboard||[])).catch(()=>setCommunity([]));
     let cachedRanking:UciRankingResponse|null=null;
     try { cachedRanking=JSON.parse(localStorage.getItem("maillot-uci-ranking")||"null"); } catch {}
     Promise.resolve().then(()=>{
@@ -262,7 +262,7 @@ export default function CareerApp({initialUser}:{initialUser:User|null}) {
         localStorage.setItem("maillot-uci-ranking",JSON.stringify(data));
       })
       .catch(()=>setUciRankingState(cachedRanking?"cached":"error"));
-  },[tab]);
+  },[tab,screen]);
   useEffect(()=>{
     if(!message)return;
     const timer=setTimeout(()=>setMessage(""),7000);
@@ -435,7 +435,7 @@ export default function CareerApp({initialUser}:{initialUser:User|null}) {
         <button className="primary" onClick={createCareer}>{initialUser?"FIRMAR Y EMPEZAR":"CREAR CUENTA Y EMPEZAR"} <span>→</span></button>
       </div>
     </section>
-    <section className="database"><div><p className="eyebrow">BASE DE DATOS 2026</p><h2>EL PELOTÓN TE ESPERA</h2></div><div className="riderStrip">{riders.slice(0,5).map((r,i)=><article key={r.name}><span>#{i+1}</span><div><b>{r.name}</b><small>{r.team}</small></div><strong>{r.score}</strong></article>)}</div></section>
+    <section className="database"><div><p className="eyebrow">UCI WORLD RANKING · {uciRankingState==="fresh"?"ACTUALIZADO":"CONECTANDO"}</p><h2>EL PELOTÓN TE ESPERA</h2><small className="databaseSource">{uciRanking?.publishedAt?`Puntos oficiales publicados el ${new Date(uciRanking.publishedAt).toLocaleDateString("es-ES")}`:"Consultando la clasificación oficial…"}</small></div><div className="riderStrip">{uciRanking?.riders.length?uciRanking.riders.slice(0,5).map(r=><article key={r.name}><span>#{r.rank}</span><div><b>{r.name}</b><small>{r.team}</small></div><strong>{r.points.toLocaleString("es-ES",{maximumFractionDigits:2})}<i> UCI</i></strong></article>):riders.slice(0,5).map((r,i)=><article className="rankingSkeleton" key={r.name}><span>#{i+1}</span><div><b>{r.name}</b><small>{r.team}</small></div><strong>…</strong></article>)}</div></section>
     {shareOpen&&<ShareHub game={game} onClose={()=>setShareOpen(false)}/>}
     {showHelp&&<div className="modal" onClick={()=>setShowHelp(false)}><article onClick={e=>e.stopPropagation()}><button className="close" onClick={()=>setShowHelp(false)}>×</button><p className="eyebrow">MANUAL DEL DIRECTOR</p><h2>Cómo llegar al arcoíris</h2><p>Entrena para subir atributos, descansa antes de tus objetivos y elige una estrategia en cada carrera. Los puntos UCI abren puertas; el rendimiento, la moral y el trabajo de equipo deciden tu rol.</p><div className="helpgrid"><div><b>Forma</b><p>Rendimiento inmediato. Cae tras competir.</p></div><div><b>Energía</b><p>Reserva física. Con poca energía aumenta el riesgo.</p></div><div><b>Salud</b><p>Lesiones y carga acumulada.</p></div><div><b>Fantasy</b><p>Premia puestos, regularidad y protagonismo.</p></div></div></article></div>}
   </main>;
