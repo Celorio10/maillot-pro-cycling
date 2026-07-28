@@ -1,5 +1,5 @@
 import { and, desc, eq } from "drizzle-orm";
-import { getChatGPTUser } from "../../chatgpt-auth";
+import { getCurrentUser } from "../../auth";
 import { getDb } from "../../../db";
 import { saves, users } from "../../../db/schema";
 
@@ -13,7 +13,7 @@ type SavePayload = {
 };
 
 async function identity() {
-  const user = await getChatGPTUser();
+  const user = await getCurrentUser();
   if (!user) return null;
   const db = getDb();
   const now = new Date();

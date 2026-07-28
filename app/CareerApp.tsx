@@ -263,7 +263,7 @@ export default function CareerApp({initialUser}:{initialUser:User|null}) {
 
   const createCareer=()=>{
     if(!draft.name.trim()) return flash("Falta el nombre del ciclista. Completa ese campo para firmar.","warning");
-    if(!initialUser) { window.location.href="/signin-with-chatgpt?return_to=%2F"; return; }
+    if(!initialUser) { window.location.href="/auth"; return; }
     setSaveId(null);
     setGame({...draft,stats:{...baseStats[draft.specialty]},team:draft.team});
     setScreen("juego"); flash("Contrato firmado y partida creada. El progreso se guardará automáticamente.","success");
@@ -360,9 +360,10 @@ export default function CareerApp({initialUser}:{initialUser:User|null}) {
     setSaves(list=>list.filter(s=>s.id!==id));
     if(saveId===id)reset();
   };
+  const logout=async()=>{await fetch("/api/auth",{method:"DELETE"});window.location.href="/"};
 
   if(!game || screen==="inicio") return <main className="start">
-    <header className="brandbar"><div className="logoMark">M</div><div><b>MAÍLLOT</b><small>PRO CYCLING CAREER</small></div><div className="account">{initialUser?<><span><b>{initialUser.displayName}</b><small>Cuenta sincronizada</small></span><a href="/signout-with-chatgpt?return_to=%2F">SALIR</a></>:<a className="signin" href="/signin-with-chatgpt?return_to=%2F">INICIAR SESIÓN</a>}<button onClick={()=>setShowHelp(true)}>GUÍA</button></div></header>
+    <header className="brandbar"><div className="logoMark">M</div><div><b>MAÍLLOT</b><small>PRO CYCLING CAREER</small></div><div className="account">{initialUser?<><span><b>{initialUser.displayName}</b><small>Cuenta sincronizada</small></span><button onClick={logout}>SALIR</button></>:<a className="signin" href="/auth">INICIAR SESIÓN</a>}<button onClick={()=>setShowHelp(true)}>GUÍA</button></div></header>
     <section className="hero">
       <div className="heroCopy"><p className="eyebrow">MODO CARRERA · TEMPORADA 2026</p><h1>DE PROMESA<br/>A <span>LEYENDA.</span></h1><p>Cada pedalada cuenta. Elige equipo, prepara tu calendario y sobrevive al pelotón: contratos, lesiones, órdenes de equipo, grandes vueltas y cinco monumentos.</p>
         <div className="facts"><span><b>28</b> equipos</span><span><b>13</b> grandes citas</span><span><b>∞</b> carreras posibles</span></div>

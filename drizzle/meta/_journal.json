@@ -8,6 +8,13 @@
       "when": 1785158182753,
       "tag": "0000_silly_killraven",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1785222558965,
+      "tag": "0001_massive_celestials",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "maillotjuego",
+  "main": "./worker/index.ts",
+  "compatibility_date": "2026-07-28",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "maillot-pro-cycling-db",
+      "database_id": "67ebf9de-f470-4028-b5d4-192ddaa1f7b5",
+      "migrations_dir": "drizzle"
+    }
+  ]
+}
