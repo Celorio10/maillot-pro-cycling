@@ -55,7 +55,7 @@ async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: {
       accept: "application/json",
-      "user-agent": "MaillotProCycling/1.0 (+https://www.mailloteljuego.es)",
+      "user-agent": "MaillotProCycling/1.0 (+https://mailloteljuego.com)",
       ...(init?.headers ?? {}),
     },
   });

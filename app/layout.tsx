@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -13,20 +12,24 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-export async function generateMetadata(): Promise<Metadata> {
-  const h = await headers();
-  const host = h.get("x-forwarded-host") || h.get("host") || "localhost:3000";
-  const protocol = h.get("x-forwarded-proto") || (host.includes("localhost") ? "http" : "https");
-  const image = `${protocol}://${host}/og.png`;
-  const title = "Maíllot — Pro Cycling Career";
-  const description = "Forja la carrera de un ciclista profesional: equipos, entrenamiento, contratos, lesiones y gloria.";
-  return {
-    title,
-    description,
-    openGraph: { title, description, images: [{ url: image, width: 1732, height: 909 }] },
-    twitter: { card: "summary_large_image", title, description, images: [image] },
-  };
-}
+const canonicalUrl = "https://mailloteljuego.com";
+const title = "Maíllot — Juego de carrera ciclista profesional";
+const description = "Crea un ciclista, elige equipo y calendario, entrena y compite por puntos UCI en este juego gratuito de carrera profesional de ciclismo.";
+
+export const metadata: Metadata = {
+  metadataBase: new URL(canonicalUrl),
+  title,
+  description,
+  applicationName: "Maíllot",
+  keywords: ["juego de ciclismo", "manager ciclismo", "carrera ciclista", "UCI", "juego ciclismo online", "fantasy ciclismo"],
+  alternates: { canonical: "/" },
+  icons: { icon: "/favicon.svg" },
+  openGraph: {
+    type: "website", locale: "es_ES", url: canonicalUrl, siteName: "Maíllot",
+    title, description, images: [{ url: "/og.png", width: 1731, height: 909, alt: "Maíllot, juego de carrera ciclista profesional" }],
+  },
+  twitter: { card: "summary_large_image", title, description, images: ["/og.png"] },
+};
 
 export default function RootLayout({
   children,
@@ -35,6 +38,20 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="es">
+      <head>
+        <script type="application/ld+json" dangerouslySetInnerHTML={{__html: JSON.stringify({
+          "@context":"https://schema.org",
+          "@type":["VideoGame","WebApplication"],
+          name:"Maíllot",
+          url:canonicalUrl,
+          description,
+          applicationCategory:"GameApplication",
+          operatingSystem:"Cualquier navegador moderno",
+          genre:["Ciclismo","Simulación deportiva","Gestión"],
+          inLanguage:"es",
+          offers:{"@type":"Offer",price:"0",priceCurrency:"EUR"},
+        })}} />
+      </head>
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >

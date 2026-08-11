@@ -154,7 +154,7 @@ function profileFor(race:Race, stage:number) {
 }
 
 function ShareHub({game,onClose}:{game:Game|null;onClose:()=>void}) {
-  const [shareUrl,setShareUrl]=useState("https://www.mailloteljuego.es");
+  const [shareUrl,setShareUrl]=useState("https://mailloteljuego.com");
   const [copied,setCopied]=useState(false);
   useEffect(()=>{
     const url=new URL(window.location.origin);
